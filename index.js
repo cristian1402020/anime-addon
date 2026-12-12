@@ -18,7 +18,7 @@ const ANIOS = Array.from({length: 37}, (_, i) => String(2026 - i));
 
 const manifest = {
   id: 'community.anime.kitsu.es',
-  version: '3.1.3',
+  version: '3.1.4',
   name: 'Anime Hub',
   description: 'Capítulos de estreno, en emisión, populares, géneros y más anime en español',
   resources: ['catalog', 'meta', 'stream'],
@@ -148,7 +148,7 @@ async function catalogoAnilist(catalogId, extra) {
   const hoy = new Date();
   const hoyInt = hoy.getFullYear() * 10000 + (hoy.getMonth() + 1) * 100 + hoy.getDate();
   const variables = { page: Math.floor((extra.skip || 0) / 20) + 1, sort: ['POPULARITY_DESC'] };
-  if (catalogId === 'anime-recientes') { variables.sort = ['START_DATE_DESC']; variables.statusIn = ['RELEASING', 'FINISHED']; variables.startLesser = hoyInt; }
+  if (catalogId === 'anime-recientes') { variables.sort = ['START_DATE_DESC']; variables.status = 'RELEASING'; variables.startLesser = hoyInt; }
   else if (catalogId === 'anime-estrenos') variables.status = 'NOT_YET_RELEASED';
   else if (catalogId === 'anime-finalizados') variables.status = 'FINISHED';
   else if (catalogId === 'anime-peliculas') variables.format = 'MOVIE';
