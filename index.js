@@ -18,7 +18,7 @@ const ANIOS = Array.from({length: 37}, (_, i) => String(2026 - i));
 
 const manifest = {
   id: 'community.anime.kitsu.es',
-  version: '3.1.1',
+  version: '3.1.2',
   name: 'Anime Hub',
   description: 'Capítulos de estreno, en emisión, populares, géneros y más anime en español',
   resources: ['catalog', 'meta', 'stream'],
@@ -85,15 +85,29 @@ function descripcionEs({ anio, generos, puntuacion, estado }) {
   return partes.length ? partes.join(' ') : 'Sinopsis no disponible en español.';
 }
 
+const duracion = min => !min ? undefined : (min >= 60 ? Math.floor(min / 60) + 'h ' + (min % 60 ? (min % 60) + 'm' : '') : min + 'm').trim();
+const unicos = lista => [...new Set(lista.filter(Boolean))].slice(0, 3);
+function personalAnilist(m, roles) {
+  const edges = (m.staff && m.staff.edges) || [];
+  return unicos(edges.filter(e => roles.includes(e.role)).map(e => e.node && e.node.name && e.node.name.full));
+}
 function metaAnilist(m) {
   const generos = generosEs(m.genres);
+  const director = personalAnilist(m, ['Director', 'Chief Director']);
+  const writer = personalAnilist(m, ['Script', 'Series Composition', 'Original Creator']);
+  const estudios = unicos(((m.studios && m.studios.nodes) || []).map(n => n.name));
   return { id: 'anilist:' + m.id, type: 'series', name: titulo(m),
     poster: m.coverImage && (m.coverImage.extraLarge || m.coverImage.large),
     background: m.bannerImage || undefined,
     description: descripcionEs({ anio: m.seasonYear, generos, puntuacion: m.averageScore ? (m.averageScore / 10).toFixed(1) : null }),
     releaseInfo: m.seasonYear ? String(m.seasonYear) : undefined,
+    runtime: duracion(m.duration),
+    certification: m.isAdult ? '18+' : undefined,
     imdbRating: m.averageScore ? (m.averageScore / 10).toFixed(1) : undefined,
-    genres: generos };
+    genres: generos,
+    ...(director.length ? { director } : {}),
+    ...(writer.length ? { writer } : {}),
+    ...(estudios.length ? { production_companies: estudios.map(name => ({ name })), studios: estudios } : {}) };
 }
 const ESTADO_ES = { current: 'En emisión', finished: 'Finalizado', upcoming: 'Próximamente', unreleased: 'Sin estrenar', tba: 'Fecha por anunciar' };
 function metaKitsu(a) {
@@ -104,6 +118,8 @@ function metaKitsu(a) {
     background: at.coverImage && (at.coverImage.large || at.coverImage.original),
     description: descripcionEs({ anio: at.startDate ? at.startDate.slice(0, 4) : null, estado: ESTADO_ES[at.status], puntuacion: at.averageRating ? (at.averageRating / 10).toFixed(1) : null }),
     releaseInfo: at.startDate ? at.startDate.slice(0, 4) : undefined,
+    runtime: duracion(at.subtype === 'movie' ? (at.totalLength || at.episodeLength) : at.episodeLength),
+    certification: at.ageRating || undefined,
     imdbRating: at.averageRating ? (at.averageRating / 10).toFixed(1) : undefined };
 }
 
@@ -129,7 +145,7 @@ async function catalogoEmision(extra) {
     const page = Math.floor((extra.skip || 0) / 20) + 1;
     const query = `query($page:Int,$search:String,$genre:String){Page(page:$page,perPage:20){
       media(type:ANIME,status:RELEASING,isAdult:false,sort:POPULARITY_DESC,search:$search,genre:$genre){
-        id title{romaji english} averageScore description genres seasonYear bannerImage coverImage{large extraLarge}}}}`;
+        id title{romaji english} averageScore description genres seasonYear duration format isAdult bannerImage coverImage{large extraLarge}}}}`;
     const d = await anilist(query, { page, search: extra.search || undefined, genre: GENEROS_ANILIST_ES[extra.genre] || extra.genre || undefined });
     return d.Page.media.map(metaAnilist);
   } catch (e) {
@@ -149,7 +165,7 @@ async function estrenosUltimos3Dias() {
   const desde = hasta - 3 * 24 * 3600;
   const query = `query($desde:Int,$hasta:Int){Page(page:1,perPage:50){
     airingSchedules(airingAt_greater:$desde,airingAt_lesser:$hasta,sort:TIME_DESC){
-      episode airingAt media{id title{romaji english} averageScore description genres seasonYear bannerImage isAdult coverImage{large extraLarge}}}}}`;
+      episode airingAt media{id title{romaji english} averageScore description genres seasonYear duration format bannerImage isAdult coverImage{large extraLarge}}}}}`;
   const d = await anilist(query, { desde, hasta });
   return d.Page.airingSchedules.filter(s => s.media && !s.media.isAdult);
 }
@@ -193,9 +209,15 @@ async function catalogoEpisodiosRecientes(extra) {
 
 // ---------- meta ----------
 async function mediaAnilist(id) {
-  const query = `query($id:Int){Media(id:$id,type:ANIME){id title{romaji english} averageScore description genres seasonYear episodes bannerImage coverImage{large extraLarge} nextAiringEpisode{episode}}}`;
-  const d = await anilist(query, { id: Number(id) });
-  return d.Media;
+  const query = `query($id:Int){Media(id:$id,type:ANIME){id title{romaji english} averageScore description genres seasonYear episodes duration format isAdult bannerImage coverImage{large extraLarge} nextAiringEpisode{episode} studios(isMain:true){nodes{name}} staff(perPage:25,sort:RELEVANCE){edges{role node{name{full}}}}}}`;
+  try {
+    const d = await anilist(query, { id: Number(id) });
+    return d.Media;
+  } catch (e) {
+    const basica = `query($id:Int){Media(id:$id,type:ANIME){id title{romaji english} averageScore description genres seasonYear episodes duration format isAdult bannerImage coverImage{large extraLarge} nextAiringEpisode{episode}}}`;
+    const d = await anilist(basica, { id: Number(id) });
+    return d.Media;
+  }
 }
 // Sinopsis en español desde AnimES (AniList solo la da en ingles).
 // Si no responde, se queda la descripcion en español de metaAnilist.
@@ -206,6 +228,32 @@ async function sinopsisEs(anilistId) {
     return texto.length > 20 ? texto : null;
   } catch (e) { return null; }
 }
+// Director, guionista y generos en español para la ficha de Kitsu.
+async function extraKitsu(kitsuId) {
+  const extra = {};
+  try {
+    const [staff, cats] = await Promise.all([
+      fetchJson(`${KITSU}/anime/${kitsuId}/staff?include=person&page%5Blimit%5D=20`, { headers: { Accept: 'application/vnd.api+json' } }, 24 * 60 * 60 * 1000).catch(() => null),
+      fetchJson(`${KITSU}/anime/${kitsuId}/categories`, { headers: { Accept: 'application/vnd.api+json' } }, 24 * 60 * 60 * 1000).catch(() => null),
+    ]);
+    if (staff) {
+      const personas = new Map((staff.included || []).map(p => [p.id, p.attributes && p.attributes.name]));
+      const porRol = roles => unicos((staff.data || [])
+        .filter(s => ((s.attributes && s.attributes.role) || '').split(', ').some(r => roles.includes(r)))
+        .map(s => personas.get(s.relationships && s.relationships.person && s.relationships.person.data && s.relationships.person.data.id)));
+      const director = porRol(['Director', 'Chief Director', 'Series Director']);
+      const writer = porRol(['Script', 'Series Composition', 'Original Creator', 'Screenplay']);
+      if (director.length) extra.director = director;
+      if (writer.length) extra.writer = writer;
+    }
+    if (cats) {
+      const slugEs = Object.fromEntries(Object.entries(SLUG_KITSU).map(([es, slug]) => [slug, es]));
+      const generos = unicos((cats.data || []).map(c => slugEs[c.attributes && c.attributes.slug]).filter(Boolean));
+      if (generos.length) extra.genres = generos;
+    }
+  } catch (e) { /* la ficha sale sin estos datos */ }
+  return extra;
+}
 async function metaHandler(type, id) {
   if (id.startsWith('animeep:')) {
     const [, anilistId, ep] = id.split(':');
@@ -213,15 +261,14 @@ async function metaHandler(type, id) {
     const sinopsis = await sinopsisEs(anilistId);
     return { ...metaAnilist(m), type: 'movie', id, name: `${titulo(m)} - Cap. ${ep}`,
       ...(sinopsis ? { description: sinopsis } : {}),
-      defaultVideoId: id, videos: [{ id, title: `Capítulo ${ep}`, released: new Date().toISOString() }] };
+      defaultVideoId: id, videos: [{ id, title: `Capítulo ${ep}` }] };
   }
   if (id.startsWith('anilist:')) {
     const m = await mediaAnilist(id.split(':')[1]);
     const sinopsis = await sinopsisEs(m.id);
     const emitidos = m.nextAiringEpisode ? m.nextAiringEpisode.episode - 1 : (m.episodes || 0);
     const videos = Array.from({ length: Math.min(emitidos, 1000) }, (_, i) => ({
-      id: `anilist:${m.id}:1:${i + 1}`, title: `Capítulo ${i + 1}`, season: 1, episode: i + 1,
-      released: new Date().toISOString() }));
+      id: `anilist:${m.id}:1:${i + 1}`, title: `Capítulo ${i + 1}`, season: 1, episode: i + 1 }));
     return { ...metaAnilist(m), ...(sinopsis ? { description: sinopsis } : {}), videos };
   }
   if (id.startsWith('kitsu:')) {
@@ -230,13 +277,13 @@ async function metaHandler(type, id) {
     if (id.split(':').length === 3) { // capitulo de estreno (respaldo Kitsu): un solo Play
       const ep = id.split(':')[2];
       return { ...metaKitsu(d.data), type: 'movie', id, name: `${metaKitsu(d.data).name} - Cap. ${ep}`,
-        defaultVideoId: id, videos: [{ id, title: `Capítulo ${ep}`, released: new Date().toISOString() }] };
+        defaultVideoId: id, videos: [{ id, title: `Capítulo ${ep}` }] };
     }
     const total = (d.data.attributes && d.data.attributes.episodeCount) || 0;
     const videos = Array.from({ length: Math.min(total, 1000) }, (_, i) => ({
       id: `kitsu:${kitsuId}:${i + 1}`, title: `Capítulo ${i + 1}`, season: 1, episode: i + 1,
-      released: d.data.attributes.startDate ? new Date(d.data.attributes.startDate).toISOString() : new Date().toISOString() }));
-    return { ...metaKitsu(d.data), videos };
+      ...(d.data.attributes.startDate ? { released: new Date(d.data.attributes.startDate).toISOString() } : {}) }));
+    return { ...metaKitsu(d.data), ...(await extraKitsu(kitsuId)), videos };
   }
   return null;
 }
