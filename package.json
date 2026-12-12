@@ -1,13 +1,13 @@
 {
-  "description": "Anime Hub - addon para Nuvio TV / Stremio: en emision, capitulos de estreno y catalogos Kitsu",
+  "description": "Addon para Nuvio TV: Episodios Recientes, Animes Recientes y Todos los Generos. Solo filas y fichas; el video lo pone AnimES.",
   "engines": {
     "node": ">=18"
   },
   "license": "MIT",
   "main": "index.js",
-  "name": "anime-hub",
+  "name": "ultimos-capitulos-anime",
   "scripts": {
     "start": "node index.js"
   },
-  "version": "3.1.4"
+  "version": "1.5.0"
 }
