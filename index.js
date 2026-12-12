@@ -18,7 +18,7 @@ const ANIOS = Array.from({length: 37}, (_, i) => String(2026 - i));
 
 const manifest = {
   id: 'community.anime.kitsu.es',
-  version: '3.1.2',
+  version: '3.1.3',
   name: 'Anime Hub',
   description: 'Capítulos de estreno, en emisión, populares, géneros y más anime en español',
   resources: ['catalog', 'meta', 'stream'],
@@ -139,6 +139,32 @@ const KITSU_CATALOGOS = {
   'anime-anio': extra => ({ sort: '-userCount', 'filter[seasonYear]': extra.genre || '2026' }),
   'anime-generos': extra => ({ sort: '-userCount', 'filter[categories]': SLUG_KITSU[extra.genre] || 'action' }),
 };
+
+
+// Portadas de AniList en todos los catalogos (mejor calidad y fondo
+// panoramico). Kitsu queda de respaldo si AniList no responde.
+const TAG_ANILIST_ES = {'Artes Marciales':'Martial Arts','Detectives':'Detective','Escolar':'School','Espacio':'Space','Gore':'Gore','Harem':'Harem','Histórico':'Historical','Isekai':'Isekai','Josei':'Josei','Juegos':'Video Games','Militar':'Military','Mitológico':'Mythology','Parodia':'Parody','Samuráis':'Samurai','Seinen':'Seinen','Shoujo':'Shoujo','Shoujo Ai':'Shoujo Ai','Shounen':'Shounen','Shounen Ai':'Shounen Ai','Súper Poderes':'Super Power','Vampiros':'Vampire'};
+async function catalogoAnilist(catalogId, extra) {
+  const hoy = new Date();
+  const hoyInt = hoy.getFullYear() * 10000 + (hoy.getMonth() + 1) * 100 + hoy.getDate();
+  const variables = { page: Math.floor((extra.skip || 0) / 20) + 1, sort: ['POPULARITY_DESC'] };
+  if (catalogId === 'anime-recientes') { variables.sort = ['START_DATE_DESC']; variables.statusIn = ['RELEASING', 'FINISHED']; variables.startLesser = hoyInt; }
+  else if (catalogId === 'anime-estrenos') variables.status = 'NOT_YET_RELEASED';
+  else if (catalogId === 'anime-finalizados') variables.status = 'FINISHED';
+  else if (catalogId === 'anime-peliculas') variables.format = 'MOVIE';
+  else if (catalogId === 'anime-ovas') variables.format = 'OVA';
+  else if (catalogId === 'anime-anio') variables.seasonYear = Number(extra.genre) || hoy.getFullYear();
+  else if (catalogId === 'anime-generos') {
+    if (GENEROS_ANILIST_ES[extra.genre]) variables.genre = GENEROS_ANILIST_ES[extra.genre];
+    else if (TAG_ANILIST_ES[extra.genre]) variables.tag = TAG_ANILIST_ES[extra.genre];
+    else return [];
+  }
+  const query = `query($page:Int,$sort:[MediaSort],$status:MediaStatus,$statusIn:[MediaStatus],$format:MediaFormat,$genre:String,$tag:String,$seasonYear:Int,$startLesser:FuzzyDateInt){Page(page:$page,perPage:20){
+    media(type:ANIME,isAdult:false,sort:$sort,status:$status,status_in:$statusIn,format:$format,genre:$genre,tag:$tag,seasonYear:$seasonYear,startDate_lesser:$startLesser){
+      id title{romaji english} averageScore description genres seasonYear duration format isAdult bannerImage coverImage{large extraLarge}}}}`;
+  const d = await anilist(query, variables);
+  return (d.Page.media || []).map(metaAnilist);
+}
 
 async function catalogoEmision(extra) {
   try {
@@ -330,7 +356,10 @@ const server = http.createServer(async (req, res) => {
       if (catalogId === 'anime-emision') metas = await catalogoEmision(extra);
       else if (catalogId === 'anime-capitulos-estreno') metas = await catalogoCapitulosEstreno(extra);
       else if (catalogId === 'anime-nuevos-episodios') metas = await catalogoEpisodiosRecientes(extra);
-      else if (KITSU_CATALOGOS[catalogId]) metas = await catalogoKitsu(KITSU_CATALOGOS[catalogId](extra), extra.skip);
+      else if (KITSU_CATALOGOS[catalogId]) {
+        try { metas = await catalogoAnilist(catalogId, extra); } catch (e) { console.error('AniList no disponible, usando Kitsu:', e.message); }
+        if (!metas.length) metas = await catalogoKitsu(KITSU_CATALOGOS[catalogId](extra), extra.skip);
+      }
       return enviar(res, { metas });
     }
     if (partes[0] === 'meta') {
