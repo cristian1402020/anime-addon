@@ -64,7 +64,7 @@ const CUADROS = {"accion": "iVBORw0KGgoAAAANSUhEUgAAAyAAAAHCCAIAAACYATqfAABbc0lE
 
 const manifest = {
   id: 'com.cristian.ultimos-capitulos-anime',
-  version: '1.5.1',
+  version: '1.5.2',
   name: 'Últimos Capítulos Anime',
   description: 'Episodios recientes, animes recientes y todos los géneros. Solo filas y fichas; el video lo pone AnimES.',
   resources: ['catalog', 'meta'],
@@ -110,7 +110,7 @@ async function fetchJson(url, opts = {}, ttlMs = 10 * 60 * 1000, timeoutMs = 200
       const v = await res.json();
       cache.set(key, { t: Date.now(), v });
       return v;
-    } catch (e) { lastErr = e; }
+    } catch (e) { lastErr = e; if (i < intentos - 1) await new Promise(r => setTimeout(r, 3000 * (i + 1))); }
   }
   // Si la fuente falla un momento, sirve la última respuesta buena.
   if (hit) return hit.v;
@@ -122,7 +122,7 @@ async function anilist(query, variables) {
     method: 'POST',
     headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
     body: JSON.stringify({ query, variables }),
-  }, 10 * 60 * 1000);
+  }, 6 * 60 * 60 * 1000);
   if (!d.data) throw new Error('AniList sin datos');
   return d.data;
 }
