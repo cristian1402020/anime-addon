@@ -64,7 +64,7 @@ const CUADROS = {"accion": "iVBORw0KGgoAAAANSUhEUgAAAyAAAAHCCAIAAACYATqfAABbc0lE
 
 const manifest = {
   id: 'com.cristian.ultimos-capitulos-anime',
-  version: '1.5.0',
+  version: '1.5.1',
   name: 'Últimos Capítulos Anime',
   description: 'Episodios recientes, animes recientes y todos los géneros. Solo filas y fichas; el video lo pone AnimES.',
   resources: ['catalog', 'meta'],
@@ -86,7 +86,8 @@ const manifest = {
     // colores de la colección de Nuvio (/coleccion-generos.json).
     ...GENEROS.map(g => ({
       type: 'anime', id: 'genero-' + g.slug, name: g.es,
-      showInHome: false, pageSize: 30, extra: [{ name: 'skip' }],
+      showInHome: false, pageSize: 30,
+      extra: [{ name: 'genre', options: [g.es], isRequired: true, default: g.es }, { name: 'skip' }],
     })),
   ],
 };
